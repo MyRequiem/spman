@@ -1,6 +1,3 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # repolist.py file is part of spman
 #
 # spman - Slackware package manager
@@ -11,26 +8,30 @@
 # All rights reserved
 # See LICENSE for details.
 
+"""Display enabled and disabled repositories from the repo-list config."""
 
-"""
-show repo list
-"""
+from __future__ import annotations
+
+from pathlib import Path
 
 from .maindata import MainData
 
 
 def show_repo_list() -> None:
-    """
-    show repo list
-    """
-    maindata = MainData()
-    with open(maindata.configs_path + 'repo-list') as config:
-        for line in config:
-            if '://' in line:
-                color = 'green' if not line.startswith('#') else 'red'
-                if color == 'red':
-                    line = line.split('#')[1].lstrip()
-                print('{0}{1}{2}'.format(maindata.clrs[color],
-                                         line,
-                                         maindata.clrs['reset']),
-                      end='')
+    """Print repositories from repo-list highlighted by enabled status."""
+    meta = MainData()
+    clrs = meta.clrs
+    config_file = Path(meta.configs_path) / "repo-list"
+
+    with config_file.open(encoding="utf-8") as config:
+        for raw_line in config:
+            clean_line = raw_line.strip()
+            if "://" not in clean_line:
+                continue
+
+            is_disabled = clean_line.startswith("#")
+            color = "red" if is_disabled else "green"
+            display_line = (
+                clean_line.lstrip("#").lstrip() if is_disabled else clean_line
+            )
+            print(f"{clrs[color]}{display_line}{clrs['reset']}")

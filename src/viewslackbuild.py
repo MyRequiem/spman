@@ -1,6 +1,3 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # viewslackbuild.py file is part of spman
 #
 # spman - Slackware package manager
@@ -11,90 +8,101 @@
 # All rights reserved
 # See LICENSE for details.
 
+"""View README, slack-desc, doinst.sh, and .SlackBuild files from SBo."""
 
-"""
-View README, slack-desc, doinst.sh and .SlackBuild files from sbo repository.
-"""
+from __future__ import annotations
 
 from pydoc import pager
-from ssl import _create_unverified_context
-from sys import stderr, stdout
-from urllib.request import urlopen
+
+import requests
 
 from .getrepodata import GetRepoData
 from .maindata import MainData
 
 
 class ViewSlackBuild:
-    """
-    View README, slack-desc, doinst.sh and .SlackBuild
-    files from sbo repository.
-    """
-    def __init__(self, pkgname: str):
-        self.meta = MainData()
-        self.pkgname = pkgname
-        self.context = _create_unverified_context()
+    """Interactive viewer for SlackBuild files in the 'sbo' repository."""
+
+    def __init__(self, pkg_name: str) -> None:
+        """Initialize the SlackBuild file viewer for a package."""
+        self.meta: MainData = MainData()
+        self.pkg_name: str = pkg_name
 
     def start(self) -> None:
-        """
-        start show slackbuilds files
-        """
-        sbodata = GetRepoData('sbo').start()
-        if self.pkgname not in sbodata['pkgs']:
-            from .utils import pkg_not_found_mess
-            pkg_not_found_mess(self.pkgname, 'sbo')
-            raise SystemExit
+        """Fetch file list for the package and prompt user to view files."""
+        clrs = self.meta.clrs
+        sbo_data = GetRepoData("sbo").start()
 
-        pkgdata = sbodata['pkgs'][self.pkgname]
-        filelist = pkgdata[6]
+        if self.pkg_name not in sbo_data["pkgs"]:
+            error_msg = (
+                f"Package {clrs['lcyan']}'{self.pkg_name}'{clrs['reset']} "
+                f"was not found in the {clrs['yellow']}'sbo'"
+                f"{clrs['reset']} repository."
+            )
+            raise ValueError(error_msg)
+
+        pkg_data = sbo_data["pkgs"][self.pkg_name]
+        category: str = pkg_data[1]
+        file_list: list[str] = pkg_data[6]
 
         spman_conf = self.meta.get_spman_conf()
-        os_version = spman_conf['OS_VERSION']
-        if os_version == 'current':
-            os_version = spman_conf['OS_LAST_RELEASE']
+        os_version = spman_conf["OS_VERSION"]
+        if os_version == "current":
+            os_version = spman_conf["OS_LAST_RELEASE"]
 
-        url = '{0}{1}/{2}/{3}/'.format(self.meta.get_repo_dict()['sbo'],
-                                       os_version,
-                                       pkgdata[1],
-                                       self.pkgname).replace('http://',
-                                                             'https://')
-        print(('{0}{1} > {2}\n'
-               '{3}URL: {4}{5}{6}').format(self.meta.clrs['lcyan'],
-                                           pkgdata[1].capitalize(),
-                                           self.pkgname,
-                                           self.meta.clrs['yellow'],
-                                           self.meta.clrs['grey'],
-                                           url,
-                                           self.meta.clrs['reset']))
+        base_sbo = self.meta.get_repo_dict()["sbo"].replace(
+            "http://",
+            "https://",
+        )
+        url = f"{base_sbo}{os_version}/{category}/{self.pkg_name}/"
 
-        num = 1
-        for sl_file in filelist:
-            print('  {0} {1}{2}{3}'.format(num,
-                                           self.meta.clrs['cyan'],
-                                           sl_file,
-                                           self.meta.clrs['reset']))
-            num += 1
+        print(
+            f"{clrs['lcyan']}{category.capitalize()} > {self.pkg_name}\n"
+            f"{clrs['yellow']}URL: {clrs['grey']}{url}{clrs['reset']}",
+        )
+
+        for idx, file_name in enumerate(file_list, start=1):
+            print(
+                f"  {idx} {clrs['cyan']}{file_name}{clrs['reset']}",
+            )
+
+        self._prompt_loop(url, file_list)
+
+    def _prompt_loop(self, base_url: str, file_list: list[str]) -> None:
+        """Prompt user to select a file number to view in the pager."""
+        clrs = self.meta.clrs
+        prompt = (
+            f"{clrs['lyellow']}Your choice "
+            f"{clrs['grey']}({clrs['lred']}q{clrs['grey']}uit)"
+            f"{clrs['reset']}: "
+        )
 
         while True:
-            choice = input(('{0}Your choice {1}({2}q{1}uit){3}'
-                            ': ').format(self.meta.clrs['lyellow'],
-                                         self.meta.clrs['grey'],
-                                         self.meta.clrs['lred'],
-                                         self.meta.clrs['reset']))
+            try:
+                choice = input(prompt).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
 
-            if choice == 'q':
-                raise SystemExit
+            if choice.lower() == "q":
+                return
 
             if choice.isdigit():
-                choice = int(choice)
-                if 0 < choice <= len(filelist):
-                    self.show_file('{0}{1}'.format(url, filelist[choice - 1]))
+                index = int(choice)
+                if 1 <= index <= len(file_list):
+                    self.show_file(f"{base_url}{file_list[index - 1]}")
 
     def show_file(self, url: str) -> None:
-        """
-        show file
-        """
-        open_url = urlopen(url, context=self.context)
-        pager(str(open_url.read(),
-                    encoding=(stdout.encoding or stderr.encoding)))
-        open_url.close()
+        """Download file content and display it using the system pager."""
+        try:
+            response = requests.get(url, timeout=15)
+            response.raise_for_status()
+        except requests.RequestException as err:
+            clrs = self.meta.clrs
+            print(
+                f"{clrs['lred']}Failed to fetch {url}: {err}{clrs['reset']}",
+            )
+            return
+
+        response.encoding = response.encoding or "utf-8"
+        pager(response.text)

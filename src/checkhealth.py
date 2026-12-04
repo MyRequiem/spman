@@ -1,136 +1,127 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # checkhealth.py file is part of spman
 #
 # spman - Slackware package manager
-# Home page: https://github.com/MyRequiem/spman
+# Home page: https://github.com
 #
 # Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Check the integrity of installed system packages."""
 
-"""
-Check health installed packages
-"""
+from __future__ import annotations
 
-from os import path
+from collections.abc import Iterable
+from itertools import islice
+from pathlib import Path
 
 from .maindata import MainData
 from .pkgs import Pkgs
-from .utils import get_indent, get_line
 
 
 class CheckHealth:
-    """
-    Check health installed packages
-    """
-    def __init__(self):
-        self.meta = MainData()
-        self.pkgs = Pkgs()
-        self.list_pkg_installed = self.pkgs.find_pkgs_on_system()
-        self.blacklist = self.meta.get_blacklist()
-        self.not_exist_files = 0
-        self.count_files = 0
-        self.count_broken_packages = 0
-        self.pkgname = ''
+    """Validator for files belonging to installed system packages."""
+
+    def __init__(self) -> None:
+        """Initialize the health checker with installed packages list."""
+        self.meta: MainData = MainData()
+        self.pkgs: Pkgs = Pkgs()
+        self.installed_pkgs: list[str] = self.pkgs.find_pkgs_on_system()
+        self.blacklist: set[str] = set(self.meta.get_blacklist())
+        self.missing_files: int = 0
+        self.checked_files: int = 0
+        self.broken_packages: int = 0
+        self.current_pkg: str = ""
 
     def start(self) -> None:
-        """
-        start check health installed packages
-        """
+        """Scan installed package logs and verify all tracked files exist."""
+        pkgs_dir = Path(self.meta.pkgs_installed_path)
+
+        for pkg_name in self._wrap_progress(self.installed_pkgs):
+            short_name = self.pkgs.get_parts_pkg_name(pkg_name)[0]
+            if short_name in self.blacklist:
+                continue
+
+            pkg_log = pkgs_dir / pkg_name
+            with pkg_log.open(encoding="utf-8", errors="replace") as pkg_file:
+                for raw_line in islice(pkg_file, 19, None):
+                    self.check_file_exists(raw_line.strip(), pkg_name)
+
+        self.show_result()
+
+    @staticmethod
+    def _wrap_progress(items: Iterable[str]) -> Iterable[str]:
+        """Wrap an iterable with tqdm if installed, otherwise return as is."""
         try:
             from tqdm import tqdm
         except ImportError:
-            def tqdm(*args, **kwargs):
-                if args:
-                    return args[0]
-                return kwargs.get('iterable', None)
+            return items
 
-        for pkgname in tqdm(self.list_pkg_installed, leave=False,
-                            ncols=80, unit=''):
-            if (self.pkgs.get_parts_pkg_name(pkgname)[0] not in
-                    self.blacklist):
-                with open('{0}{1}'.format(self.meta.pkgs_installed_path,
-                                          pkgname)) as pkgfile:
-                    count_lines = 1
-                    for line in pkgfile:
-                        if count_lines > 19:
-                            self.check_exists_files(line.strip(), pkgname)
-                        count_lines += 1
+        return tqdm(items, leave=False, ncols=80, unit="")
 
-        self.show_rezult()
+    def check_file_exists(self, rel_path: str, pkg_name: str) -> None:
+        """Verify that a single file entry from package log exists on disk."""
+        skip_prefixes = ("FILE LIST", "dev/", "install/")
+        skip_suffixes = ("/", ".new")
+        skip_parts = ("/incoming/", "/autostart/", "/ca-certificates/mozilla/")
 
-    def check_exists_files(self, line: str, pkgname: str) -> None:
-        """
-        check exists file
-        """
-        starts = ('FILE LIST', 'dev/', 'install/')
-        ends = ('/', '.new')
-        if (not line.startswith(starts) and
-                not line.endswith(ends) and
-                '/incoming/' not in line and
-                '/autostart/' not in line and
-                '/ca-certificates/mozilla/' not in line):
+        if (
+            not rel_path
+            or rel_path.startswith(skip_prefixes)
+            or rel_path.endswith(skip_suffixes)
+            or any(part in rel_path for part in skip_parts)
+        ):
+            return
 
-            self.count_files += 1
-            check_file = '/' + line
-            if not path.isfile(check_file):
-                self.not_exist_files += 1
-                if self.pkgname != pkgname:
-                    print(('\n{0}Package: '
-                           '{1}{2}{3}').format(self.meta.clrs['yellow'],
-                                               self.meta.clrs['cyan'],
-                                               pkgname,
-                                               self.meta.clrs['reset']))
-                    self.pkgname = pkgname
-                    self.count_broken_packages += 1
-                print('\t{0}{1}{2}'.format(self.meta.clrs['red'],
-                                           check_file,
-                                           self.meta.clrs['reset']))
+        self.checked_files += 1
+        target_path = Path("/") / rel_path
 
-    def show_rezult(self) -> None:
-        """
-        Display general statistics
-        """
-        percent = 100 - self.not_exist_files * 100 / self.count_files
-        if percent > 95:
-            color = 'green'
-        elif percent > 70:
-            color = 'yellow'
+        if not target_path.exists() and not target_path.is_symlink():
+            clrs = self.meta.clrs
+            self.missing_files += 1
+            if self.current_pkg != pkg_name:
+                print(
+                    f"\n{clrs['yellow']}Package: "
+                    f"{clrs['cyan']}{pkg_name}{clrs['reset']}",
+                )
+                self.current_pkg = pkg_name
+                self.broken_packages += 1
+
+            print(f"\t{clrs['red']}{target_path}{clrs['reset']}")
+
+    def show_result(self) -> None:
+        """Display the final system package health summary table."""
+        clrs = self.meta.clrs
+        raw_health = (
+            100.0 - (self.missing_files * 100.0 / self.checked_files)
+            if self.checked_files
+            else 100.0
+        )
+        health_pct = int(raw_health * 100) / 100
+        if self.missing_files > 0 and health_pct >= 100.0:
+            health_pct = 99.99
+
+        if health_pct > 95:
+            color = "green"
+        elif health_pct > 70:
+            color = "yellow"
         else:
-            color = 'red'
+            color = "red"
 
-        str1 = 'Total packages:'
-        str2 = 'Broken packages:'
-        str3 = 'Checked files:'
-        str4 = 'Missing files:'
-        str5 = 'Total health:'
+        border = f"|{'-' * 79}"
+        rows = (
+            ("Total packages:", str(len(self.installed_pkgs))),
+            ("Broken packages:", str(self.broken_packages)),
+            ("Checked files:", f"{self.checked_files:,}"),
+            ("Missing files:", str(self.missing_files)),
+            (
+                "Total health:",
+                f"{clrs[color]}{health_pct:.2f}%{clrs['reset']}",
+            ),
+        )
 
-        print('|' + get_line('-', 79))
-        print(('| {0} {1}{2}\n'
-               '| {3} {4}{5}\n'
-               '| {6} {7}{8}\n'
-               '| {9} {10}{11}\n'
-               '| {12} {13}{14}{15}%'
-               '{16}').format(str1,
-                              get_indent(len(str1), 20),
-                              len(self.list_pkg_installed),
-                              str2,
-                              get_indent(len(str2), 20),
-                              self.count_broken_packages,
-                              str3,
-                              get_indent(len(str3), 20),
-                              '{0:,d}'.format(self.count_files),
-                              str4,
-                              get_indent(len(str4), 20),
-                              self.not_exist_files,
-                              str5,
-                              get_indent(len(str5), 20),
-                              self.meta.clrs[color],
-                              '{0:.4f}'.format(percent)[:-2],
-                              self.meta.clrs['reset']))
-
-        print('|' + get_line('-', 79))
+        print(border)
+        for label, value in rows:
+            print(f"| {label:<20} {value}")
+        print(border)

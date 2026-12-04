@@ -1,78 +1,81 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # removepkgs.py file is part of spman
 #
 # spman - Slackware package manager
-# Home page: https://github.com/MyRequiem/spman
+# Home page: https://github.com
 #
 # Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Remove installed system packages matching files in the current directory."""
 
-"""
-delete packages in the current directory
-"""
+from __future__ import annotations
 
-import os
+import subprocess
+from pathlib import Path
 
 from .maindata import MainData
-from .utils import get_packages_in_current_dir
+
+PKG_EXTENSIONS: tuple[str, ...] = (".tgz", ".txz", ".tbz", ".tlz")
 
 
 class Removepkgs:
-    """
-    delete packages in the current directory
-    """
-    def __init__(self):
-        self.meta = MainData()
-        self.pkgs_in_dir = get_packages_in_current_dir()
+    """Remover for installed packages present in the current directory."""
+
+    def __init__(self) -> None:
+        """Initialize the package remover and scan the current directory."""
+        self.meta: MainData = MainData()
+        self.cwd: Path = Path.cwd()
+        self.pkgs_in_dir: list[Path] = sorted(
+            entry
+            for entry in self.cwd.iterdir()
+            if entry.is_file() and entry.suffix.lower() in PKG_EXTENSIONS
+        )
 
     def start(self) -> None:
-        """
-        start remove
-        """
+        """Check for package files in the current directory and remove them."""
         if not self.pkgs_in_dir:
-            print(('{0}Directory {1}{2}{0} does not contain a Slackware '
-                   'packages for remove.{3}').format(self.meta.clrs['lred'],
-                                                     self.meta.clrs['cyan'],
-                                                     os.getcwd(),
-                                                     self.meta.clrs['reset']))
-        else:
-            self.removepkgs()
+            clrs = self.meta.clrs
+            print(
+                f"{clrs['lred']}Directory {clrs['cyan']}{self.cwd}"
+                f"{clrs['lred']} does not contain any Slackware packages "
+                f"to remove.{clrs['reset']}",
+            )
+            return
+
+        self.removepkgs()
 
     def removepkgs(self) -> None:
-        """
-        remove packages
-        """
-        from subprocess import call
-
+        """Remove matching installed packages using /sbin/removepkg."""
+        clrs = self.meta.clrs
+        installed_dir = Path(self.meta.pkgs_installed_path)
         removed = 0
-        not_removed = []
-        for pkg in self.pkgs_in_dir:
-            # name of package without extention
-            pkg_full_name = '.'.join(pkg.split('.')[:-1])
-            pkg_path = '{0}{1}'.format(self.meta.pkgs_installed_path,
-                                       pkg_full_name)
+        not_removed: list[str] = []
 
-            if os.path.isfile(pkg_path):
-                call('/sbin/removepkg {0}'.format(pkg_path), shell=True)
+        for pkg_file in self.pkgs_in_dir:
+            pkg_full_name = pkg_file.stem
+            pkg_log_path = installed_dir / pkg_full_name
+
+            if pkg_log_path.is_file():
+                subprocess.run(
+                    ["/sbin/removepkg", str(pkg_log_path)],
+                    check=False,
+                )
                 removed += 1
             else:
                 not_removed.append(pkg_full_name)
 
-        print(('\n{0}Packages for deletion: {3}{1}\n'
-               '{0}Removed:               '
-               '{3}{2}').format(self.meta.clrs['lgreen'],
-                                len(self.pkgs_in_dir),
-                                removed,
-                                self.meta.clrs['reset']))
+        summary = (
+            ("Packages for deletion:", len(self.pkgs_in_dir)),
+            ("Removed:", removed),
+        )
+        max_len = max(len(label) for label, _ in summary) + 1
+        print()
+        for label, count in summary:
+            print(f"{clrs['lgreen']}{label:<{max_len}}{clrs['reset']}{count}")
 
         if not_removed:
-            print('Packages not found in the system:')
-            for pkg in not_removed:
-                print('{0}{1}{2}'.format(self.meta.clrs['lred'],
-                                         pkg,
-                                         self.meta.clrs['reset']))
+            print("Packages not found on the system:")
+            for pkg_name in not_removed:
+                print(f"{clrs['lred']}{pkg_name}{clrs['reset']}")

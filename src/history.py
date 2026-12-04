@@ -12,7 +12,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .maindata import MainData
@@ -56,7 +57,16 @@ class History:
         """Save the current list of installed packages to the database file."""
         target_path = Path(db_path) if db_path else self.db_path
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")  # noqa: DTZ005
+
+        if not db_path and target_path.is_file():
+            backup_path = target_path.with_name(f"{target_path.name}~")
+            shutil.copy2(target_path, backup_path)
+            print(f"A backup was created: {backup_path}")
+
+        timestamp = datetime.now(timezone.utc).strftime(
+            "%d/%m/%Y %H:%M:%S UTC",
+        )
+
         installed = sorted(self.pkgs.find_pkgs_on_system())
 
         lines = [f"Last database update: {timestamp}", *installed, ""]

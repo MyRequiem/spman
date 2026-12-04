@@ -1,6 +1,3 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # pkglist.py file is part of spman
 #
 # spman - Slackware package manager
@@ -11,10 +8,9 @@
 # All rights reserved
 # See LICENSE for details.
 
+"""Display the complete list of packages available in a repository."""
 
-"""
-pkglist.py
-"""
+from __future__ import annotations
 
 from .getrepodata import GetRepoData
 from .maindata import MainData
@@ -22,63 +18,55 @@ from .pkgs import Pkgs
 
 
 class PkgList:
-    """
-    Show complete list of the packages in the repository
-    """
-    def __init__(self, repo: str, only_installed: bool):
-        self.repo = repo
-        self.only_installed = only_installed
-        self.pkgs = Pkgs()
-        self.num_installed_pkgs = 0
+    """Display packages available in a specific repository."""
+
+    def __init__(
+        self,
+        repo: str,
+        only_installed: bool,  # noqa: FBT001
+    ) -> None:
+        """Initialize the package list viewer."""
+        self.repo: str = repo
+        self.only_installed: bool = only_installed
+        self.meta: MainData = MainData()
+        self.pkgs: Pkgs = Pkgs()
+        self.installed_count: int = 0
 
     def start(self) -> None:
-        """
-        start show packages list
-        """
-        meta = MainData()
+        """Fetch repository package list and display matching entries."""
+        clrs = self.meta.clrs
         rdata = GetRepoData(self.repo).start()
+        installed_map: dict[str, str] = {
+            self.pkgs.get_parts_pkg_name(full_pkg)[0]: full_pkg
+            for full_pkg in self.pkgs.find_pkgs_on_system()
+        }
+        repo_tags: dict[str, str] = {
+            "sbo": "_SBo",
+            "alienbob": "alien",
+        }
+        required_tag = repo_tags.get(self.repo, "")
 
-        for pkg in sorted(rdata['pkgs']):
-            full_pkg_name = self.get_full_pkg_name(pkg)
-            if full_pkg_name:
-                # the package is installed but not from the SBo repository
-                if self.repo == 'sbo' and not full_pkg_name.endswith('_SBo'):
-                    if not self.only_installed:
-                        print(pkg)
-                        continue
-                    else:
-                        continue
+        for pkg in sorted(rdata["pkgs"]):
+            full_pkg_name = installed_map.get(pkg, "")
+            is_repo_match = bool(full_pkg_name) and full_pkg_name.endswith(
+                required_tag,
+            )
 
-                # the package is installed but not from the alienbob repository
-                if (self.repo == 'alienbob' and
-                        not full_pkg_name.endswith('alien')):
-                    if not self.only_installed:
-                        print(pkg)
-                        continue
-                    else:
-                        continue
-
-                print(('{0}{1}{2}-{3}'
-                       '{4}').format(meta.clrs['lgreen'],
-                                     pkg,
-                                     meta.clrs['grey'],
-                                     '-'.join(full_pkg_name.split('-')[-3:]),
-                                     meta.clrs['reset']))
-                self.num_installed_pkgs += 1
+            if is_repo_match:
+                ver_info = "-".join(full_pkg_name.split("-")[-3:])
+                print(
+                    f"{clrs['lgreen']}{pkg}"
+                    f"{clrs['grey']}-{ver_info}{clrs['reset']}",
+                )
+                self.installed_count += 1
             elif not self.only_installed:
                 print(pkg)
 
-        print(('{0}Total packages in '
-               'the repository:{2} {1}').format(meta.clrs['lyellow'],
-                                                rdata['numpkgs'],
-                                                meta.clrs['reset']))
-        print('{0}Installed:{1} {2}'.format(meta.clrs['lgreen'],
-                                            meta.clrs['reset'],
-                                            self.num_installed_pkgs))
-
-    def get_full_pkg_name(self, pkg: str) -> str:
-        """
-        if package installed on the system return full
-        name package, otherwise return blank string
-        """
-        return ''.join(self.pkgs.find_pkgs_on_system(pkg))
+        print(
+            f"{clrs['lyellow']}Total packages in the repository:"
+            f"{clrs['reset']} {rdata['numpkgs']}",
+        )
+        print(
+            f"{clrs['lgreen']}Installed:{clrs['reset']} "
+            f"{self.installed_count}",
+        )

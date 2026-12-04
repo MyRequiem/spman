@@ -21,6 +21,7 @@ from .maindata import MainData
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
+
 class FindNewConfigs:
     """Scanner for '*.new' configuration files on the system."""
 

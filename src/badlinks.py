@@ -21,6 +21,7 @@ from .maindata import MainData
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
+
 class BadLinks:
     """Scanner for broken symbolic links in a target directory."""
 

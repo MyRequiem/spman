@@ -1,93 +1,86 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # badlinks.py file is part of spman
 #
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Find broken symbolic links pointing to nonexistent files or directories."""
 
-"""
-Find links to non-existent files/directories
-"""
+from __future__ import annotations
 
-from os import getcwd, path, readlink, stat
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .maindata import MainData
-from .utils import get_all_files
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
 
 class BadLinks:
-    """
-    Find links to non-existent files/directories
-    """
-    def __init__(self, pathdir: str):
-        self.meta = MainData()
-        self.pathdir = pathdir
-        if not self.pathdir.endswith('/'):
-            self.pathdir += '/'
-        if self.pathdir.startswith('./'):
-            self.pathdir = self.pathdir[2:]
-        if not self.pathdir.startswith('/'):
-            self.pathdir = '{0}/{1}'.format(getcwd(), self.pathdir)
+    """Scanner for broken symbolic links in a target directory."""
+
+    def __init__(self, pathdir: str) -> None:
+        """Initialize the scanner with the target directory path."""
+        self.meta: MainData = MainData()
+        self.target_dir: Path = Path(pathdir).expanduser().resolve()
 
     def start(self) -> None:
-        """
-        start find bad links
-        """
-        if not path.isdir(self.pathdir):
-            print(('Directory {0}{1}{2} does '
-                   'not exist.').format(self.meta.clrs['lcyan'],
-                                        self.pathdir,
-                                        self.meta.clrs['reset']))
-            raise SystemExit
+        """Validate the target directory and scan for broken symlinks."""
+        if not self.target_dir.is_dir():
+            clrs = self.meta.clrs
+            error_msg = (
+                f"Directory {clrs['lcyan']}{self.target_dir}{clrs['reset']} "
+                "does not exist."
+            )
+            raise ValueError(error_msg)
 
+        bad_links: list[tuple[Path, Path]] = [
+            (entry, entry.readlink())
+            for entry in self._wrap_progress(self._iter_entries())
+            if entry.is_symlink() and not entry.exists()
+        ]
+
+        self.print_result(bad_links)
+
+    def _iter_entries(self) -> Iterator[Path]:
+        """Yield all files, directories, and symlinks inside target_dir."""
+        for root, dirs, files in os.walk(self.target_dir, followlinks=False):
+            root_path = Path(root)
+            for name in (*dirs, *files):
+                yield root_path / name
+
+    @staticmethod
+    def _wrap_progress(items: Iterable[Path]) -> Iterable[Path]:
+        """Wrap an iterable with tqdm if installed, otherwise return as is."""
         try:
             from tqdm import tqdm
         except ImportError:
-            def tqdm(*args, **kwargs):
-                if args:
-                    return args[0]
-                return kwargs.get('iterable', None)
+            return items
 
-        bad_links = []
-        for lnk in tqdm(get_all_files(self.pathdir), leave=False,
-                        ncols=80, unit=''):
-            if path.islink(lnk):
-                try:
-                    stat(lnk)
-                except FileNotFoundError:
-                    bad_links.append((lnk, readlink(lnk)))
+        return tqdm(items, leave=False, ncols=80, unit="")
 
-        self.print_rezult(bad_links)
-
-    def print_rezult(self, bad_links: list) -> None:
-        """
-        print rezult
-        """
+    def print_result(self, bad_links: list[tuple[Path, Path]]) -> None:
+        """Print the broken symlinks scan summary to the terminal."""
+        clrs = self.meta.clrs
         err_count = len(bad_links)
-        if err_count:
-            print(('{0}Incorrect references in {1}: '
-                   '{2}{3}{4}').format(self.meta.clrs['yellow'],
-                                       self.pathdir,
-                                       self.meta.clrs['lred'],
-                                       err_count,
-                                       self.meta.clrs['reset']))
 
-            for bad_link in bad_links:
-                print(('{0}{1}{4} -> '
-                       '{3}{2}{4}').format(self.meta.clrs['lcyan'],
-                                           bad_link[0],
-                                           bad_link[1],
-                                           self.meta.clrs['red'],
-                                           self.meta.clrs['reset']))
+        if err_count:
+            print(
+                f"{clrs['yellow']}Broken links in {self.target_dir}/: "
+                f"{clrs['lred']}{err_count}{clrs['reset']}",
+            )
+            for link_path, target_path in bad_links:
+                print(
+                    f"{clrs['lcyan']}{link_path}{clrs['reset']} -> "
+                    f"{clrs['red']}{target_path}{clrs['reset']}",
+                )
         else:
-            print(('{0}Congratulations !!!\nNot found invalid '
-                   'links in {1}{2}').format(self.meta.clrs['green'],
-                                             self.pathdir,
-                                             self.meta.clrs['reset']))
+            print(
+                f"{clrs['green']}No broken links found in "
+                f"{self.target_dir}/{clrs['reset']}",
+            )

@@ -3,7 +3,7 @@
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.

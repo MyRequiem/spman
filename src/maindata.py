@@ -22,7 +22,7 @@ class MainData:
     def __init__(self) -> None:
         """Initialize MainData with program constants and color codes."""
         self.prog_name: str = "spman"
-        self.prog_version: str = "2.2.3"
+        self.prog_version: str = "3.0.0"
         self.home_page: str = f"https://github.com/MyRequiem/{self.prog_name}"
         self.mail: str = "<mrvladislavovich@gmail.com>"
         self.pkg_db_name: str = "pkg-db"

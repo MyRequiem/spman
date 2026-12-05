@@ -2,10 +2,11 @@ Requirements:
     - Slackware Linux
 
 Optional dependencies:
-    - bash-completion   - for autocomplete the input parameters
-                            (from standard Slackware repository, group extra)
-    - sbbdep            - Slackware binary dependency checker for search
-                            dependency problems functionality
-                            (available on SlackBuilds.org)
-    - tqdm              - show progress bar for some parameters
-                            (available on SlackBuilds.org)
+    - bash-completion   - provides autocompletion for CLI options and arguments
+                          (from the standard Slackware repository, extra/
+                          series)
+    - sbbdep            - Slackware binary dependency checker required for
+                          scanning package dependencies (available on
+                          SlackBuilds.org)
+    - tqdm              - displays progress bars for certain operations
+                          (available on SlackBuilds.org)

@@ -9,7 +9,7 @@
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
@@ -32,7 +32,7 @@ def start() -> int:
         check_root_user()
 
         exit_code = Main().start()
-    except PermissionError as err:
+    except (PermissionError, ValueError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

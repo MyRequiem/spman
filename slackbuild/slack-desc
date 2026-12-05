@@ -8,8 +8,8 @@
      |-----handy-ruler------------------------------------------------------|
 spman: spman (Slackware package manager)
 spman:
-spman: Spman is a powerful Slackware package manager written in Python 3 and
-spman: licensed under the MIT license. Key features include: package upgrade
+spman: spman is a powerful Slackware package manager written in Python 3 and
+spman: licensed under the MIT License. Key features include: package upgrade
 spman: checks, source/binary downloading, queued package building, repository
 spman: search, dependency troubleshooting, system health checks, scanning for
 spman: *.new configuration files, and command autocompletion.

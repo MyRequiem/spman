@@ -1,95 +1,97 @@
-2.2.3 [18.03.22]
-src/checkprgver.py fixed
-Updated for Slackware 15.0
+3.0.0 [07.12.2026]
+* Full codebase refactoring.
 
-2.2.2 [12.05.19]
-Changed behavior of option --pkglist for SBo and alienbob repository
+2.2.3 [18.03.2022]
+* Fixed src/checkprgver.py.
+* Updated for Slackware 15.0.
 
-2.2.1 [11.02.19]
-Internet connection check fixed
-Some exception handling fixed
+2.2.2 [12.05.2019]
+* Changed behavior of the --pkglist option for SBo and alienbob repositories.
 
-2.2.0 [24.09.18]
-Corrected comparison of remote and local ChangeLog.txt/PACKAGES.TXT
+2.2.1 [11.02.2019]
+* Fixed Internet connection check.
+* Fixed exception handling.
 
-2.1.0 [29.07.18]
-For parameters:
---check-version
---update
---download
---queue --install
---view-slackbuild
-added check Internet connection.
-Please check /etc/spman/spman.conf and change the parameters
-TEST_CONNECTION_HOST and TEST_CONNECTION_PORT if needed.
+2.2.0 [24.09.2018]
+* Fixed comparison of remote and local ChangeLog.txt and PACKAGES.TXT files.
 
-2.0.0 [16.07.18]
-Added new parameter: -y, --history [--update]
-Deleted dependencies: GNU wget and GNU diff
-Added dependency: python-requests
-Added the ability to continue downloading partially downloaded files.
-Added full support for the repository 'slack' (previously only updated packages
-from the directory /patches were supported).
+2.1.0 [29.07.2018]
+* Added an Internet connection check for the following options:
+    --check-version
+    --update
+    --download
+    --queue --install
+    --view-slackbuild
+  NOTE: Check /etc/spman/spman.conf and update TEST_CONNECTION_HOST and
+        TEST_CONNECTION_PORT if needed.
 
-1.5.4 [09.06.18]
-The reference for multilib repository has been changed (etc/spman/repo-list)
-Added new parameter: -m, --upgrade-pkgs [--only-new]
-Added new parameter: -e, --remove-pkgs
+2.0.0 [16.07.2018]
+* Added new option: -y, --history [--update].
+* Removed dependencies: GNU wget and GNU diff.
+* Added dependency: python-requests.
+* Added support for resuming partially downloaded files.
+* Added full support for the 'slack' repository (previously only updated
+  packages from the /patches directory were supported).
+
+1.5.4 [09.06.2018]
+* Updated the multilib repository URL in etc/spman/repo-list.
+* Added new option: -m, --upgrade-pkgs [--only-new].
+* Added new option: -e, --remove-pkgs.
 
 1.5.3 [30.05.2018]
-Added tqdm package as an optional dependency
-(show progress bar for some parameters)
+* Added tqdm as an optional dependency to display progress bars for certain
+  operations.
 
 1.5.2 [15.05.2018]
-Fix get_parts_pkg_name method (error finding the name of the package if there
-are incorrect files into /var/log/packages/)
+* Fixed get_parts_pkg_name method failing to parse package names when invalid
+  files are present in /var/log/packages/.
 
 1.5.1 [07.05.2018]
-Fixed man page
+* Fixed the manual page.
 
 1.5.0 [28.04.2018]
-Added strict search for packages in repositories (--find-pkg --strict).
-Normal search (without parameter --strict) is performed for all matches
-of the transmitted string and case-insensitive.
+* Added exact package search in repositories (--find-pkg --strict).
+* Default search (without --strict) performs a case-insensitive substring match.
 
 1.4.2 [21.04.2018]
-Changed the license from 'GNU GENERAL PUBLIC LICENSE Version 3' to MIT
-Added spman.SlackBuild_SBo
-Added man page
-Added screenshots in README.md
+* Changed license from GNU General Public License v3 to MIT.
+* Added spman.SlackBuild_SBo.
+* Added manual page.
+* Added screenshots to README.md.
 
 1.4.1 [11.07.2017]
-Fix check upgrade for multilib packages
+* Fixed upgrade checks for multilib packages.
 
 1.4.0 [10.05.2017]
-Added support for Slackware-current branch.
+* Added support for the Slackware-current branch.
 
 1.3.0 [02.02.2017]
-New parameter:
--i, --pkglist - show complete list of the packages in the repository
+* Added new option: -i, --pkglist (display the full list of packages in a
+  repository).
 
 1.2.2 [17.01.2017]
-Fix check version for nvidia-*-kernel packages from sbo repository.
+* Fixed version checks for nvidia-*-kernel packages from the SBo repository.
 
 1.2.1 [17.01.2017]
-fix badlinks.py module
+* Fixed the badlinks.py module.
 
 1.2.0 [13.01.2017]
-fixed download kernel packages and kernel source from slack repository
-fixed updating local data (ChangeLog.txt, PACKAGES.TXT)
-optimized check program version for update
+* Fixed downloading kernel packages and kernel sources from the 'slack'
+  repository.
+* Fixed updating local repository metadata (ChangeLog.txt, PACKAGES.TXT).
+* Optimized version checks when updating the program.
 
 1.1.1 [04.01.2017]
-modified spman.SlackBuild
+* Updated spman.SlackBuild.
 
 1.1.0 [25.12.2016]
-modified update.py
+* Updated update.py.
 
 1.0.2 [26.09.2016]
-Optimize imports
+* Optimized imports.
 
 1.0.1 [17.08.2016]
-Fix check version for virtualbox-kernel* packages from sbo repository
+* Fixed version checks for virtualbox-kernel* packages from the SBo repository.
 
 1.0.0 [12.08.2016]
-Released version 1.0.0
+* Initial release (version 1.0.0).

@@ -1,106 +1,75 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # finddeps.py file is part of spman
 #
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Resolve and display the full dependency tree for an SBo package."""
 
-"""
-Show list all dependencies for package from 'sbo' repository
-"""
-
-from sys import setrecursionlimit
+from __future__ import annotations
 
 from .getrepodata import GetRepoData
 from .maindata import MainData
+from .pkgs import Pkgs
 
 
 class FindDeps:
-    """
-    Show list all dependencies for package from 'sbo' repository
-    """
-    def __init__(self):
-        self.meta = MainData()
-        self.sbodata = GetRepoData('sbo').start()
-        self.alldeps = []
+    """Resolver for recursive package dependencies in the SBo repository."""
+
+    def __init__(self) -> None:
+        """Initialize the resolver with metadata and SBo repository data."""
+        self.meta: MainData = MainData()
+        self.sbo_data: dict[str, dict[str, list[str]]] = GetRepoData(
+            "sbo",
+        ).start()
+        self.deps: list[str] = []
 
     def start(self, pkgname: str) -> None:
-        """
-        find all deps for package
-        """
-        if pkgname not in self.sbodata['pkgs']:
-            from .utils import pkg_not_found_mess
-            pkg_not_found_mess(pkgname, 'sbo')
-            raise SystemExit
+        """Find and print all dependencies for the target SBo package."""
+        clrs = self.meta.clrs
+        pkgs_map = self.sbo_data["pkgs"]
 
-        self.get_all_deps(pkgname)
-        if not self.alldeps:
-            print(('Package {0}{1}{2} has no '
-                   'dependencies.').format(self.meta.clrs['cyan'],
-                                           pkgname,
-                                           self.meta.clrs['reset']))
-            raise SystemExit
+        if pkgname not in pkgs_map:
+            error_msg = (
+                f"Package {clrs['lcyan']}{pkgname}{clrs['reset']} "
+                "was not found in the 'sbo' repository."
+            )
+            raise ValueError(error_msg)
 
-        self.alldeps.reverse()
-        # create a single list
-        # >>> l = []
-        # >>> l1 = [[1, 2], [3, 4], [5, 6]]
-        # >>> for lst in l1:
-        #       l += lst
-        # >>> l
-        # [1, 2, 3, 4, 5, 6]
-        single_list = []
-        for lst in self.alldeps:
-            single_list += lst
+        visited: set[str] = {pkgname}
+        self._collect_deps(pkgname, visited)
 
-        # remove duplicate packages from list
-        no_dupl = []
-        for pkg in single_list:
-            if pkg not in no_dupl:
-                no_dupl.append(pkg)
+        if not self.deps:
+            print(
+                f"Package {clrs['cyan']}{pkgname}{clrs['reset']} "
+                "has no dependencies.",
+            )
+            return
 
-        self.print_deps_list(no_dupl)
+        self.print_deps_list()
 
-    def get_deps(self, pkgname: str) -> list:
-        """
-        return list of dependencies for package
-        """
-        return self.sbodata['pkgs'][pkgname][4]
+    def _collect_deps(self, pkgname: str, visited: set[str]) -> None:
+        """Recursively collect dependencies in build order (post-order DFS)."""
+        pkgs_map = self.sbo_data["pkgs"]
+        if pkgname not in pkgs_map:
+            return
 
-    def get_all_deps(self, pkgname: str) -> None:
-        """
-        create list of the dependencies list for each package
-        """
-        setrecursionlimit(7000)
-        deps = self.get_deps(pkgname)
-        if deps:
-            self.alldeps.append(deps)
-            for dep in deps:
-                self.get_all_deps(dep)
+        for dep in pkgs_map[pkgname][4]:
+            if dep not in visited:
+                visited.add(dep)
+                self._collect_deps(dep, visited)
+                self.deps.append(dep)
 
-    def print_deps_list(self, deps: list) -> None:
-        """
-        print dependencies list
-        """
-        from .pkgs import Pkgs
-        from .utils import get_indent
-
-        num = 1
+    def print_deps_list(self) -> None:
+        """Print resolved dependencies highlighting installed packages."""
+        clrs = self.meta.clrs
         pkgs = Pkgs()
-        for dep in deps:
-            color = 'lred'
-            if pkgs.find_pkgs_on_system(dep):
-                color = 'lgreen'
-            print('{0}.{1}{2}{3}{4}'.format(num,
-                                            get_indent(len(str(num)) + 1, 4),
-                                            self.meta.clrs[color],
-                                            dep,
-                                            self.meta.clrs['reset']))
-            num += 1
+
+        for idx, dep in enumerate(self.deps, start=1):
+            color = "lgreen" if pkgs.find_pkgs_on_system(dep) else "lred"
+            prefix = f"{idx}.".ljust(4)
+            print(f"{prefix}{clrs[color]}{dep}{clrs['reset']}")

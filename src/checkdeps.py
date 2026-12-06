@@ -1,236 +1,264 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
-# sbbcheck.py file is part of spman
+# checkdeps.py file is part of spman
 #
 # spman - Slackware package manager
-# Home page: https://github.com/MyRequiem/spman
+# Home page: https://github.com
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Scan system packages for binary dependency issues using sbbdep or ldd."""
 
-"""
-Search dependency problems in the system packages using 'sbbdep' or 'ldd' tool.
-"""
+from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .maindata import MainData
 from .pkgs import Pkgs
-from .utils import get_indent, get_line
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Sequence
+
+ELF_MAGIC = b"\x7fELF"
+TMP_DIR = Path(tempfile.gettempdir())
+SBBDEP_LOG = TMP_DIR / "sbbcheck.log"
+LDD_LOG = TMP_DIR / "ldd.log"
+
+SCAN_DIRS: tuple[Path, ...] = (
+    Path("/bin"),
+    Path("/sbin"),
+    Path("/lib"),
+    Path("/lib64"),
+    Path("/usr/bin"),
+    Path("/usr/sbin"),
+    Path("/usr/lib"),
+    Path("/usr/lib64"),
+    Path("/usr/local/bin"),
+    Path("/usr/local/sbin"),
+    Path("/usr/local/lib"),
+    Path("/usr/local/lib64"),
+    Path("/opt"),
+)
 
 
 class CheckDeps:
-    """
-    Search dependency problems in the system packages
-    using 'sbbdep' or 'ldd' tool.
-    """
-    def __init__(self, tool: str):
-        self.tool = tool
-        self.meta = MainData()
-        self.pkgs = Pkgs()
+    """Scanner for binary dependency problems in system packages."""
+
+    def __init__(self, tool: str) -> None:
+        """Initialize the dependency scanner with the selected tool flag."""
+        self.tool: str = tool
+        self.meta: MainData = MainData()
+        self.pkgs: Pkgs = Pkgs()
 
     def start(self) -> None:
-        """
-        start search dependency problems
-        """
-        if self.tool == '--sbbdep':
-            # if sbbdep package not installed
-            if not self.pkgs.find_pkgs_on_system('sbbdep'):
-                print(('You need to install {0}\'sbbdep\'{1} package '
-                       'from \'sbo\' repository:\n'
-                       '  # spman --update\n'
-                       '  # spman --queue --clear\n'
-                       '  # spman --queue --add sbbdep\n'
-                       '  # spman --queue --install').format(
-                           self.meta.clrs['lcyan'], self.meta.clrs['reset']))
-                raise SystemExit
+        """Validate tool availability and run the selected dependency check."""
+        if self.tool == "--sbbdep":
+            sbbdep_bin = shutil.which("sbbdep")
+            if not sbbdep_bin or not self.pkgs.find_pkgs_on_system("sbbdep"):
+                clrs = self.meta.clrs
+                error_msg = (
+                    f"You need to install the {clrs['lcyan']}'sbbdep'"
+                    f"{clrs['reset']} package from the 'sbo' repository:\n"
+                    "  # spman --update\n"
+                    "  # spman --queue --clear\n"
+                    "  # spman --queue --add sbbdep\n"
+                    "  # spman --queue --install"
+                )
+                raise ValueError(error_msg)
 
-            self.sbbdep()
+            self.run_sbbdep(sbbdep_bin)
         else:
-            self.ldd()
+            ldd_bin = shutil.which("ldd")
+            if not ldd_bin:
+                error_msg = "'ldd' utility was not found in PATH."
+                raise ValueError(error_msg)
 
-    def sbbdep(self) -> None:
-        """
-        check using 'sbbdep' tool
-        """
-        # updata sbbdep database
-        subprocess.call('sbbdep', shell=True)
+            self.run_ldd(ldd_bin)
 
-        sbblog = '/tmp/sbbcheck.log'
-        # create/clear log file
-        open(sbblog, 'w').close()
-        logfile = open(sbblog, 'a')
+    def run_sbbdep(self, sbbdep_bin: str) -> None:
+        """Check installed packages for broken dependencies using sbbdep."""
+        # Update sbbdep SQLite database before scanning packages.
+        subprocess.run([sbbdep_bin], check=False)
 
-        numpkg = 1
-        brokenpkg = 0
-        for pkg in self.pkgs.find_pkgs_on_system():
-            pkgname = self.pkgs.get_parts_pkg_name(pkg)[0]
-            print('{0}.{1}{2}Checking {3}'
-                  '{4}'.format(numpkg,
-                               get_indent(len(str(numpkg)), 5),
-                               self.meta.clrs['yellow'],
-                               self.meta.clrs['lmagenta'],
-                               pkgname),
-                  end='')
+        clrs = self.meta.clrs
+        broken_pkgs = 0
+        SBBDEP_LOG.parent.mkdir(parents=True, exist_ok=True)
 
-            errors = self.get_error_lines(
-                'sbbdep --ldd {0}{1}; exit 0'.format(
-                    self.meta.pkgs_installed_path, pkg))
+        with SBBDEP_LOG.open("w", encoding="utf-8") as log_file:
+            for idx, pkg in enumerate(
+                self.pkgs.find_pkgs_on_system(),
+                start=1,
+            ):
+                pkg_name = self.pkgs.get_parts_pkg_name(pkg)[0]
+                prefix = f"{idx}.".ljust(6)
+                print(
+                    f"{prefix}{clrs['yellow']}Checking "
+                    f"{clrs['lmagenta']}{pkg_name}{clrs['reset']}",
+                    end="",
+                )
 
-            if errors:
-                brokenpkg += 1
-                self.print_rezult('Error', 'red', pkgname)
-                logfile.write('{0}\n{1}\n'.format(
-                    pkgname, get_line('-', len(pkgname) + 1)))
+                pkg_path = Path(self.meta.pkgs_installed_path) / pkg
+                errors = self.get_error_lines(
+                    [sbbdep_bin, "--ldd", str(pkg_path)],
+                )
 
-                for line in errors:
-                    self.print_error_string(line)
-                    logfile.write('{0}\n'.format(line))
-                logfile.write('\n')
-            else:
-                self.print_rezult('Ok', 'green', pkgname)
+                if errors:
+                    broken_pkgs += 1
+                    self.print_status("Error", "red", pkg_name)
+                    self._write_log_block(log_file, pkg_name, errors)
+                else:
+                    self.print_status("Ok", "green", pkg_name)
 
-            numpkg += 1
+        self._print_summary(broken_pkgs, "package(s)", "sbbdep", SBBDEP_LOG)
 
-        logfile.close()
+    def run_ldd(self, ldd_bin: str) -> None:
+        """Check system ELF binaries and shared libraries using ldd."""
+        clrs = self.meta.clrs
+        broken_files = 0
+        LDD_LOG.parent.mkdir(parents=True, exist_ok=True)
 
-        if brokenpkg:
-            self.print_rezult(('\n{0} packages have '
-                               'problems.').format(brokenpkg), 'red')
-            print('Log file: {0}{1}{2}'.format(self.meta.clrs['grey'],
-                                               sbblog,
-                                               self.meta.clrs['reset']),
-                  end='\n\n')
-        else:
-            self.print_rezult(('\nCongratulations !!! sbbdep not found '
-                               'problems with dependencies.'), 'green')
-            print()
+        with LDD_LOG.open("w", encoding="utf-8") as log_file:
+            for idx, file_path in enumerate(
+                self._wrap_progress(self._iter_elf_files()),
+                start=1,
+            ):
+                errors = self.get_error_lines([ldd_bin, str(file_path)])
+                color = "red" if errors else "reset"
+                prefix = f"{idx}.".ljust(9)
+                print(
+                    f"{prefix}{clrs[color]}{file_path}{clrs['reset']}",
+                )
 
-    def ldd(self) -> None:
-        """
-        check using 'ldd' tool
-        """
-        from .utils import get_all_files
+                if errors:
+                    broken_files += 1
+                    self._write_log_block(log_file, str(file_path), errors)
 
-        directories = [
-            '/bin/',
-            '/sbin/',
-            '/lib/',
-            '/lib64/',
-            '/usr/bin/',
-            '/usr/sbin/',
-            '/usr/lib/',
-            '/usr/lib64/',
-            '/usr/local/bin/',
-            '/usr/local/sbin/',
-            '/usr/local/lib/',
-            '/usr/local/lib64/',
-            '/opt/'
-        ]
+        self._print_summary(broken_files, "file(s)", "ldd", LDD_LOG)
 
-        lddlog = '/tmp/ldd.log'
-        # create/clear log file
-        open(lddlog, 'w').close()
-        logfile = open(lddlog, 'a')
-
-        numstr = 1
-        brokenfiles = 0
-        for directory in directories:
-            if not os.path.isdir(directory):
+    def _iter_elf_files(self) -> Iterator[Path]:
+        """Yield non-symlink ELF binaries and libraries in system dirs."""
+        for base_dir in SCAN_DIRS:
+            if not base_dir.is_dir():
                 continue
 
-            for fls in get_all_files(directory):
-                if self.is_binary(fls):
-                    errors = self.get_error_lines('ldd {0}; exit 0'.format(fls))
-                    color = 'reset' if not errors else 'red'
-                    print('{0}.{1}{2}{3}'
-                          '{4}'.format(numstr,
-                                       get_indent(len(str(numstr)), 8),
-                                       self.meta.clrs[color],
-                                       fls,
-                                       self.meta.clrs['reset']))
-                    if errors:
-                        brokenfiles += 1
-                        logfile.write('{0}\n{1}\n'.format(
-                            fls, get_line('-', len(fls) + 1)))
+            for root, dirs, files in os.walk(base_dir):
+                if base_dir == Path("/lib"):
+                    for skip_dir in ("modules", "firmware"):
+                        if skip_dir in dirs:
+                            dirs.remove(skip_dir)
 
-                        for line in errors:
-                            self.print_error_string(line)
-                            logfile.write('{0}\n'.format(line))
-                        logfile.write('\n')
+                root_path = Path(root)
+                for filename in files:
+                    file_path = root_path / filename
+                    if self.is_elf_binary(file_path):
+                        yield file_path
 
-                    numstr += 1
+    @staticmethod
+    def _wrap_progress(items: Iterable[Path]) -> Iterable[Path]:
+        """Wrap an iterable with tqdm if installed, otherwise return as is."""
+        try:
+            from tqdm import tqdm
+        except ImportError:
+            return items
 
-        logfile.close()
+        return tqdm(items, leave=False, ncols=80, unit="")
 
-        if brokenfiles:
-            self.print_rezult(('\n{0} file(s) have '
-                               'problems.').format(brokenfiles), 'red')
-            print('Log file: {0}{1}{2}'.format(self.meta.clrs['grey'],
-                                               lddlog,
-                                               self.meta.clrs['reset']),
-                  end='\n\n')
-        else:
-            self.print_rezult(('\nCongratulations !!! ldd not found '
-                               'problems with dependencies.'), 'green')
-            print()
+    def get_error_lines(self, command: Sequence[str]) -> list[str]:
+        """Execute dependency check command and return matching error lines."""
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
 
-    def get_error_lines(self, command: str) -> list:
-        """
-        return list lines with errors
-        """
-        proc = subprocess.check_output(command,
-                                       stderr=subprocess.STDOUT,
-                                       shell=True)
+        no_ver = "no version information"
+        errors: list[str] = []
 
-        errors = []
-        for line in proc.decode('utf-8').split('\n'):
-            line = line.strip()
-            nover = 'no version information'
-            if self.tool == '--sbbdep':
-                if ('can not read file:' in line or
-                        nover in line or
-                        line.startswith('for /')):
+        for raw_line in proc.stdout.splitlines():
+            line = raw_line.strip()
+            if self.tool == "--sbbdep":
+                if (
+                    "can not read file:" in line
+                    or no_ver in line
+                    or line.startswith("for /")
+                ):
                     errors.append(line)
-            else:
-                if 'not found' in line or nover in line:
-                    errors.append(line)
+            elif "not found" in line or no_ver in line:
+                errors.append(line)
 
         return errors
 
-    def print_error_string(self, line: str) -> None:
-        """
-        print error string
-        """
-        print('{0}{1}{2}{3}'.format(get_line(' ', 8),
-                                    self.meta.clrs['red'],
-                                    line,
-                                    self.meta.clrs['reset']))
+    def _write_log_block(
+        self,
+        log_file: object,
+        header: str,
+        errors: list[str],
+    ) -> None:
+        """Print error details to terminal and write a block to log file."""
+        # Type narrowing via hasattr/write protocol keeps imports lightweight.
+        underline = "-" * (len(header) + 1)
+        lines = [header, underline, *errors, ""]
+        log_file.write("\n".join(lines) + "\n")  # type: ignore[attr-defined]
+        for line in errors:
+            self.print_error_string(line)
 
-    def print_rezult(self, string: str, color: str, pkgname: str = '') -> None:
-        """
-        print rezult string
-        """
-        print('{0}{1}{2}{3}'.format(get_indent(len(pkgname) + 15, 50),
-                                    self.meta.clrs[color],
-                                    string,
-                                    self.meta.clrs['reset']))
+    def print_error_string(self, line: str) -> None:
+        """Print a single indented dependency error line."""
+        clrs = self.meta.clrs
+        print(f"{' ' * 8}{clrs['red']}{line}{clrs['reset']}")
+
+    def print_status(
+        self,
+        status: str,
+        color: str,
+        pkg_name: str,
+    ) -> None:
+        """Print right-aligned check status for a package."""
+        clrs = self.meta.clrs
+        pad = max(1, 50 - (len(pkg_name) + 15))
+        print(f"{' ' * pad}{clrs[color]}{status}{clrs['reset']}")
+
+    def _print_summary(
+        self,
+        broken_count: int,
+        target_label: str,
+        tool_name: str,
+        log_path: Path,
+    ) -> None:
+        """Print the final dependency scan summary."""
+        clrs = self.meta.clrs
+        if broken_count:
+            print(
+                f"\n{clrs['red']}{broken_count} {target_label} have "
+                f"dependency problems.{clrs['reset']}",
+            )
+            print(
+                f"Log file: {clrs['grey']}{log_path}{clrs['reset']}\n",
+            )
+        else:
+            print(
+                f"\n{clrs['green']}No dependency problems found by "
+                f"{tool_name}.{clrs['reset']}\n",
+            )
 
     @staticmethod
-    def is_binary(filepath: str) -> bool:
-        """
-        return True, if file is binary
-        """
-        filename = filepath.split('/')[-1]
-        ext = ('.txt', '.py', '.la', '.sh', '.bash', '.js')
-        # if file is executable or library
-        if (not filename.endswith(ext) and not os.path.islink(filepath) and
-                (os.access(filepath, os.X_OK) or '.so' in filename)):
-            return True
+    def is_elf_binary(file_path: Path) -> bool:
+        """Return True if file_path is a regular ELF binary or library."""
+        if file_path.is_symlink() or not file_path.is_file():
+            return False
 
-        return False
+        try:
+            with file_path.open("rb") as fobj:
+                return fobj.read(4) == ELF_MAGIC
+        except OSError:
+            return False

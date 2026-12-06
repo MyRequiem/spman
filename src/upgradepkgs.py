@@ -1,59 +1,62 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # upgradepkgs.py file is part of spman
 #
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Install or upgrade Slackware packages located in the current directory."""
 
-"""
-upgrade packages in the current directory
-"""
+from __future__ import annotations
 
-import os
+import subprocess
+from pathlib import Path
 
 from .maindata import MainData
-from .utils import get_packages_in_current_dir
+
+PKG_EXTENSIONS: tuple[str, ...] = (".tgz", ".txz", ".tbz", ".tlz")
 
 
 class Upgradepkgs:
-    """
-    upgrade packages in the current directory
-    """
-    def __init__(self, only_new: bool):
-        self.only_new = only_new
-        self.meta = MainData()
-        self.pkgs_in_dir = get_packages_in_current_dir()
+    """Installer and upgrader for packages in the current directory."""
+
+    def __init__(self, only_new: bool) -> None:  # noqa: FBT001
+        """Initialize the package upgrader and scan the current directory."""
+        self.only_new: bool = only_new
+        self.meta: MainData = MainData()
+        self.cwd: Path = Path.cwd()
+        self.pkgs_in_dir: list[Path] = sorted(
+            entry
+            for entry in self.cwd.iterdir()
+            if entry.is_file() and entry.suffix.lower() in PKG_EXTENSIONS
+        )
 
     def start(self) -> None:
-        """
-        start upgrade
-        """
+        """Upgrade Slackware packages found in the current directory."""
         if not self.pkgs_in_dir:
-            print(('{0}Directory {1}{2}{0} does not contain a Slackware '
-                   'packages for upgrade.{3}').format(self.meta.clrs['lred'],
-                                                      self.meta.clrs['cyan'],
-                                                      os.getcwd(),
-                                                      self.meta.clrs['reset']))
-        else:
-            self.upgradepkgs()
+            clrs = self.meta.clrs
+            print(
+                f"{clrs['lred']}Directory {clrs['cyan']}{self.cwd}"
+                f"{clrs['lred']} does not contain any Slackware packages "
+                f"to upgrade.{clrs['reset']}",
+            )
+            return
+
+        self.upgradepkgs()
 
     def upgradepkgs(self) -> None:
-        """
-        upgrade packages
-        """
-        from subprocess import call
+        """Install or upgrade matching packages using /sbin/upgradepkg."""
+        flags = (
+            ["--install-new"]
+            if self.only_new
+            else ["--install-new", "--reinstall"]
+        )
 
-        for pkg in self.pkgs_in_dir:
-            install_mod = '--install-new --reinstall'
-            if self.only_new:
-                install_mod = '--install-new'
-
-            call('/sbin/upgradepkg {0} {1}'.format(install_mod, pkg),
-                 shell=True)
+        for pkg_file in self.pkgs_in_dir:
+            subprocess.run(
+                ["/sbin/upgradepkg", *flags, str(pkg_file)],
+                check=False,
+            )

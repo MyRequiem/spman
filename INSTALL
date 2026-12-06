@@ -1,7 +1,7 @@
 Build and install spman:
 
-~# wget https://github.com/MyRequiem/spman/archive/2.2.3/spman-2.2.3.tar.gz
-~# tar -xvzf spman-2.2.3.tar.gz
-~# cd spman-2.2.3/slackbuild
+~# wget https://github.com/MyRequiem/spman/archive/3.0.0/spman-3.0.0.tar.gz
+~# tar -xvzf spman-3.0.0.tar.gz
+~# cd spman-3.0.0/slackbuild
 ~# ./spman.SlackBuild
-~# upgradepkg --install-new --reinstall /tmp/spman-2.2.3-*.t?z
+~# upgradepkg --install-new --reinstall /tmp/spman-3.0.0-*.t?z

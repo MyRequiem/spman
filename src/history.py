@@ -1,143 +1,144 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # history.py file is part of spman
 #
 # spman - Slackware package manager
-# Home page: https://github.com/MyRequiem/spman
+# Home page: https://github.com
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""View or update the history of installed, upgraded, and removed packages."""
 
-"""
-show/update package history
-"""
+from __future__ import annotations
+
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
 
 from .maindata import MainData
 from .pkgs import Pkgs
-from .utils import get_indent
 
 
 class History:
-    """
-    show/update package history
-    """
-    def __init__(self, update: bool):
-        self.update = update
-        self.pkglist_now = []
-        self.pkglist_db = []
-        self.meta = MainData()
-        self.pkgs = Pkgs()
+    """Tracker for installed, upgraded, and removed system packages."""
+
+    def __init__(self, update: bool = False) -> None:  # noqa: FBT001, FBT002
+        """Initialize the package history tracker."""
+        self.update: bool = update
+        self.meta: MainData = MainData()
+        self.pkgs: Pkgs = Pkgs()
+        self.spman_conf: dict[str, str] = self.meta.get_spman_conf()
+        self.db_path: Path = (
+            Path(self.spman_conf["REPOS_PATH"]) / self.meta.pkg_db_name
+        )
 
     def start(self) -> None:
-        """
-        start
-        """
+        """Update the package database or display installation history."""
         if self.update:
-            from .utils import update_pkg_db
-            update_pkg_db()
-            print('The database of local packages has been updated.')
-        else:
-            self.show_history()
+            self.update_db()
+            clrs = self.meta.clrs
+            print(
+                f"{clrs['green']}Installed packages database has been "
+                f"updated.{clrs['reset']}",
+            )
+            return
+
+        if not self.db_path.is_file():
+            error_msg = (
+                f"Package database {self.db_path} not found. "
+                "Run 'spman --history --update' first."
+            )
+            raise ValueError(error_msg)
+
+        self.show_history()
+
+    def update_db(self, db_path: str | Path = "") -> None:
+        """Save the current list of installed packages to the database file."""
+        target_path = Path(db_path) if db_path else self.db_path
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if not db_path and target_path.is_file():
+            backup_path = target_path.with_name(f"{target_path.name}~")
+            shutil.copy2(target_path, backup_path)
+            print(f"A backup was created: {backup_path}")
+
+        timestamp = datetime.now(timezone.utc).strftime(
+            "%d/%m/%Y %H:%M:%S UTC",
+        )
+
+        installed = sorted(self.pkgs.find_pkgs_on_system())
+
+        lines = [f"Last database update: {timestamp}", *installed, ""]
+        target_path.write_text("\n".join(lines), encoding="utf-8")
 
     def show_history(self) -> None:
-        """
-        show package history
-        """
-        # list of installed packages divided into parts
-        for pkg in self.pkgs.find_pkgs_on_system():
-            self.append_parts_pkd(pkg, self.pkglist_now)
+        """Compare current system packages against the saved database."""
+        raw_lines = self.db_path.read_text(encoding="utf-8").splitlines()
+        header = raw_lines[0] if raw_lines else ""
+        saved_pkgs = {line.strip() for line in raw_lines[1:] if line.strip()}
+        current_pkgs = set(self.pkgs.find_pkgs_on_system())
 
-        # list of packages in the database divided into parts
-        last_update = ''
-        db_path = '{0}{1}'.format(self.meta.get_spman_conf()['REPOS_PATH'],
-                                  self.meta.pkg_db_name)
-        with open(db_path, 'r') as pkgdb:
-            for pkg in pkgdb:
-                pkg = pkg.rstrip()
-                if pkg.startswith('Last database update:'):
-                    last_update = pkg
-                else:
-                    self.append_parts_pkd(pkg, self.pkglist_db)
+        saved_map = self._map_by_name(saved_pkgs)
+        current_map = self._map_by_name(current_pkgs)
 
-        if not pkgdb.closed:
-            pkgdb.close()
+        installed: list[tuple[str, str]] = []
+        upgraded: list[tuple[str, str]] = []
+        removed: list[tuple[str, str]] = []
 
-        removed_pkgs = []
-        updated_pkgs = []
-        for ind1 in range(0, len(self.pkglist_db), 4):
-            pkg_db_name = self.pkglist_db[ind1]
-            part2db = self.pkglist_db[ind1 + 1]
-            part3db = self.pkglist_db[ind1 + 2]
-            part4db = self.pkglist_db[ind1 + 3]
-            full_name_db = '-'.join([pkg_db_name, part2db, part3db, part4db])
-            try:
-                ind2 = self.pkglist_now.index(pkg_db_name)
-                part2now = self.pkglist_now[ind2 + 1]
-                part3now = self.pkglist_now[ind2 + 2]
-                part4now = self.pkglist_now[ind2 + 3]
+        for name, full_pkg in sorted(current_map.items()):
+            if name not in saved_map:
+                installed.append((name, full_pkg))
+            elif saved_map[name] != full_pkg:
+                upgraded.append((name, f"{saved_map[name]} -> {full_pkg}"))
 
-                if (part2db != part2now or part3db != part3now or
-                        part4db != part4now):
-                    full_name_now = '-'.join([self.pkglist_now[ind2],
-                                              part2now,
-                                              part3now,
-                                              part4now]
-                                             )
+        for name, full_pkg in sorted(saved_map.items()):
+            if name not in current_map:
+                removed.append((name, full_pkg))
 
-                    updated_pkgs.append((full_name_db, full_name_now))
-            except ValueError:
-                removed_pkgs.append(full_name_db)
+        self.print_result(header, installed, upgraded, removed)
 
-        new_pkgs = []
-        for ind in range(0, len(self.pkglist_now), 4):
-            if not self.pkglist_now[ind] in self.pkglist_db:
-                new_pkgs.append('-'.join([self.pkglist_now[ind],
-                                          self.pkglist_now[ind + 1],
-                                          self.pkglist_now[ind + 2],
-                                          self.pkglist_now[ind + 3]]
-                                         )
-                                )
-        print(('{0}\n{1}Update the installed packages database: # '
-               'spman --history --update{2}').format(last_update,
-                                                     self.meta.clrs['grey'],
-                                                     self.meta.clrs['reset']),
-              end='\n\n')
+    def _map_by_name(self, pkg_list: set[str]) -> dict[str, str]:
+        """Map short package names to full package filenames."""
+        return {
+            self.pkgs.get_parts_pkg_name(pkg)[0]: pkg for pkg in pkg_list
+        }
 
-        print('New packages:     {0}'.format(len(new_pkgs)))
-        for pkg in new_pkgs:
-            print('{0}{1}{2}'.format(self.meta.clrs['green'],
-                                     pkg,
-                                     self.meta.clrs['reset'],))
+    def print_result(
+        self,
+        header: str,
+        installed: list[tuple[str, str]],
+        upgraded: list[tuple[str, str]],
+        removed: list[tuple[str, str]],
+    ) -> None:
+        """Print formatted package history changes to the terminal."""
+        clrs = self.meta.clrs
+        if header:
+            print(f"{clrs['yellow']}{header}{clrs['reset']}\n")
 
-        new_line = '\n' if new_pkgs else ''
-        print('{0}Updated packages: {1}'.format(new_line, len(updated_pkgs)))
-        for pkg in updated_pkgs:
-            print('{0}{3}{2}{5}--> '
-                  '{1}{4}{2}'.format(self.meta.clrs['yellow'],
-                                     self.meta.clrs['cyan'],
-                                     self.meta.clrs['reset'],
-                                     pkg[0],
-                                     pkg[1],
-                                     get_indent(len(pkg[0]), 37)))
+        if not (installed or upgraded or removed):
+            print(
+                f"{clrs['green']}No package changes since the last "
+                f"database update.{clrs['reset']}",
+            )
+            return
 
-        new_line = '\n' if updated_pkgs else ''
-        print('{0}Removed packages: {1}'.format(new_line, len(removed_pkgs)))
-        for pkg in removed_pkgs:
-            print('{0}{1}{2}'.format(self.meta.clrs['red'],
-                                     pkg,
-                                     self.meta.clrs['reset'],))
+        sections = (
+            ("Installed packages:", "lgreen", installed),
+            ("Upgraded packages:", "lcyan", upgraded),
+            ("Removed packages:", "lred", removed),
+        )
 
-        print()
+        for title, color, items in sections:
+            if not items:
+                continue
 
-    def append_parts_pkd(self, pkg: str, pkglist: list) -> None:
-        """
-        append parts of package name into list
-        """
-        parts = self.pkgs.get_parts_pkg_name(pkg)
-        if len(parts) == 4:
-            for ind in range(4):
-                pkglist.append(parts[ind])
+            max_len = max((len(item[0]) for item in items), default=0)
+            print(f"{clrs['yellow']}{title}{clrs['reset']}")
+            for short_name, details in items:
+                padded_name = f"{short_name:<{max_len}}"
+                print(
+                    f"  {padded_name}  "
+                    f"{clrs[color]}{details}{clrs['reset']}",
+                )
+            print()

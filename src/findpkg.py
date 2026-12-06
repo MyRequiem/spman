@@ -1,104 +1,105 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # findpkg.py file is part of spman
 #
 # spman - Slackware package manager
 # Home page: https://github.com/MyRequiem/spman
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Search for packages across all enabled repositories and display info."""
 
-"""
-Find package from each enabled repository and view info.
-"""
+from __future__ import annotations
+
+from typing import Any
 
 from .getrepodata import GetRepoData
 from .maindata import MainData
 
 
 class FindPkg:
-    """
-    Find package from each enabled repository and view info.
-    """
-    def __init__(self, strict: bool, pkgname: str):
-        self.meta = MainData()
-        self.repos = self.meta.get_repo_dict()
-        self.strict = strict
-        self.pkgname = pkgname
-        if not self.strict:
-            self.pkgname = self.pkgname.lower()
-        self.repo = ''
+    """Searcher for packages in enabled repositories."""
+
+    def __init__(
+        self,
+        strict: bool,  # noqa: FBT001
+        pkgname: str,
+    ) -> None:
+        """Initialize the package searcher with match mode and query."""
+        self.meta: MainData = MainData()
+        self.repos: dict[str, str] = self.meta.get_repo_dict()
+        self.strict: bool = strict
+        self.pattern: str = pkgname
+        self.current_repo: str = ""
 
     def start(self) -> None:
-        """
-        Find package from each enabled repository and view info.
-        """
-        pkg_is_found = False
+        """Search all enabled repositories and display matching packages."""
+        found = False
+        search_query = self.pattern if self.strict else self.pattern.lower()
+
         for repo in sorted(self.repos):
-            repodata = GetRepoData(repo).start()
-            self.repo = repo
+            repo_data: dict[str, Any] = GetRepoData(repo).start()
+            pkgs_map: dict[str, list[Any]] = repo_data["pkgs"]
+            self.current_repo = repo
+
             if self.strict:
-                if self.pkgname in repodata['pkgs']:
-                    self.print_info(repodata['pkgs'], self.pkgname)
-                    pkg_is_found = True
+                if search_query in pkgs_map:
+                    self.print_info(pkgs_map, search_query)
+                    found = True
             else:
-                all_pkg_names = list(repodata['pkgs'].keys())
-                for pkg_name in all_pkg_names:
-                    if self.pkgname in pkg_name.lower():
-                        self.print_info(repodata['pkgs'], pkg_name)
-                        pkg_is_found = True
+                for pkg_name in pkgs_map:
+                    if search_query in pkg_name.lower():
+                        self.print_info(pkgs_map, pkg_name)
+                        found = True
 
-        if not pkg_is_found:
-            print(('Package {0}\'{1}\'{2} not '
-                   'found.').format(self.meta.clrs['lcyan'],
-                                    self.pkgname,
-                                    self.meta.clrs['reset']))
+        if not found:
+            clrs = self.meta.clrs
+            print(
+                f"Package {clrs['lcyan']}'{self.pattern}'{clrs['reset']} "
+                "not found.",
+            )
 
-    def print_info(self, pkgdict: dict, pkgname: str) -> None:
-        """
-        print package info
-        """
-        pkgdata = pkgdict[pkgname]
-        sbo = True if self.repo == 'sbo' else False
-        self.print_data('Package name: ', pkgname, 'yellow')
-        self.print_data('Repository: ', self.repo, 'lcyan')
-        version = pkgdata[0] if sbo else pkgdata[0][1]
-        # add build tag fot slack repository
-        if self.repo == 'slack':
-            version = '{0} {1}(tag: {2}){3}'.format(version,
-                                                    self.meta.clrs['grey'],
-                                                    pkgdata[0][3],
-                                                    self.meta.clrs['reset'])
-        self.print_data('Version: ', version)
-        if pkgdata[1] and self.repo != 'alienbob':
-            self.print_data('Location: ', pkgdata[1])
-        if not sbo:
-            self.print_data('Compressed size: ', pkgdata[2])
-            self.print_data('Uncompressed size: ', pkgdata[3])
-        if sbo or self.repo == 'alienbob':
-            list_deps = ', '.join(pkgdata[4])
-            if not list_deps:
-                list_deps = '---'
-            self.print_data('Package dependencies: ', list_deps, 'grey')
-        print('Description:')
-        for line in pkgdata[5]:
-            print('{0}{1}{2}'.format(self.meta.clrs['green'],
-                                     line,
-                                     self.meta.clrs['reset']))
+    def print_info(self, pkg_dict: dict[str, list[Any]], pkgname: str) -> None:
+        """Display detailed metadata for a single matched package."""
+        clrs = self.meta.clrs
+        pkg_data = pkg_dict[pkgname]
+        is_sbo = self.current_repo == "sbo"
+
+        self.print_data("Package name:", pkgname, "yellow")
+        self.print_data("Repository:", self.current_repo, "lcyan")
+
+        version = str(pkg_data[0] if is_sbo else pkg_data[0][1])
+        if self.current_repo == "slack":
+            version = (
+                f"{version} {clrs['grey']}"
+                f"(tag: {pkg_data[0][3]}){clrs['reset']}"
+            )
+
+        self.print_data("Version:", version)
+
+        if pkg_data[1] and self.current_repo != "alienbob":
+            self.print_data("Location:", str(pkg_data[1]))
+
+        if not is_sbo:
+            self.print_data("Compressed size:", str(pkg_data[2]))
+            self.print_data("Uncompressed size:", str(pkg_data[3]))
+
+        if is_sbo or self.current_repo == "alienbob":
+            deps = ", ".join(pkg_data[4]) or "---"
+            self.print_data("Package dependencies:", deps, "grey")
+
+        print("Description:")
+        for line in pkg_data[5]:
+            print(f"{clrs['green']}{line}{clrs['reset']}")
         print()
 
-    def print_data(self, dataname: str, data: str,
-                   color: str = 'reset') -> None:
-        """
-        print data string
-        """
-        from .utils import get_indent
-        print('{0}{1}{2}{3}{4}'.format(dataname,
-                                       get_indent(len(dataname), 23),
-                                       self.meta.clrs[color],
-                                       data,
-                                       self.meta.clrs['reset']))
+    def print_data(
+        self,
+        label: str,
+        value: str,
+        color: str = "reset",
+    ) -> None:
+        """Print a single aligned key-value metadata row."""
+        clrs = self.meta.clrs
+        print(f"{label:<23}{clrs[color]}{value}{clrs['reset']}")

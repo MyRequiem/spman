@@ -1,194 +1,200 @@
-#! /usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 # queue.py file is part of spman
 #
 # spman - Slackware package manager
-# Home page: https://github.com/MyRequiem/spman
+# Home page: https://github.com
 #
-# Copyright (c) 2018 Vladimir MyRequiem Astrakhan, Russia
+# Copyright (c) 2016-2026 Vladimir MyRequiem Astrakhan, Russia
 # <mrvladislavovich@gmail.com>
 # All rights reserved
 # See LICENSE for details.
 
+"""Manage build and installation queue for the 'sbo' repository."""
 
-"""
-Manage queue for 'sbo' repository
-"""
+from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
+
+from .downloadpkg import DownloadPkg
 from .getrepodata import GetRepoData
 from .maindata import MainData
-from .utils import get_indent, get_line
 
 
 class Queue:
-    """
-    Manage queue for 'sbo' repository
-    """
-    def __init__(self):
-        self.meta = MainData()
-        self.spman_conf = self.meta.get_spman_conf()
-        self.queue_file = '{0}queue'.format(self.spman_conf['QUEUE_PATH'])
-        self.queue_list = self.get_queue_list()
+    """Queue manager for SlackBuilds.org ('sbo') packages."""
+
+    def __init__(self) -> None:
+        """Initialize the queue manager with config settings and queue file."""
+        self.meta: MainData = MainData()
+        self.spman_conf: dict[str, str] = self.meta.get_spman_conf()
+        self.queue_file: Path = (
+            Path(self.spman_conf["QUEUE_PATH"]) / "queue"
+        )
+        self.queue_list: list[str] = self.get_queue_list()
 
     def clear(self) -> None:
-        """
-        clear queue
-        """
-        open(self.queue_file, 'w').close()
-        self.queue_is_empty_message()
+        """Clear all packages from the queue file."""
+        self.queue_file.write_text("", encoding="utf-8")
+        self.queue_list.clear()
+        self.print_empty_queue()
 
     def show(self) -> None:
-        """
-        print queue
-        """
+        """Print all packages currently in the queue."""
         if not self.queue_list:
-            self.queue_is_empty_message()
-        else:
-            for pkg in self.queue_list:
-                print('{0}{1}{2}'.format(self.meta.clrs['green'],
-                                         pkg,
-                                         self.meta.clrs['reset']))
+            self.print_empty_queue()
+            return
 
-    def add(self, pkgs: list) -> None:
-        """
-        add package(s) in the queue
-        """
-        # if one of the packages not found in the 'sbo'
-        # repository - nothing to add to the queue
+        clrs = self.meta.clrs
+        for pkg in self.queue_list:
+            print(f"{clrs['green']}{pkg}{clrs['reset']}")
+
+    def add(self, pkgs: list[str]) -> None:
+        """Validate and append package names to the queue."""
         self.check_exists_pkgs(pkgs)
 
-        fqueue = open(self.queue_file, 'a')
-        for pkg in pkgs:
-            if pkg not in self.queue_list:
-                fqueue.write('{0}\n'.format(pkg))
-                self.print_message(
-                    pkg, pkgs, 'added in the queue', ('grey', 'green'))
-            else:
-                self.print_message(
-                    pkg, pkgs, 'is already in the queue', ('grey', 'red'))
-
-        fqueue.close()
-
-    def remove(self, pkgs: list) -> None:
-        """
-        remove package(s) from the queue
-        """
-        if not self.queue_list:
-            self.queue_is_empty_message()
-        else:
+        with self.queue_file.open("a", encoding="utf-8") as qfile:
             for pkg in pkgs:
                 if pkg not in self.queue_list:
+                    qfile.write(f"{pkg}\n")
+                    self.queue_list.append(pkg)
                     self.print_message(
-                        pkg, pkgs, 'is not in the queue', ('red', 'lcyan'))
+                        pkg,
+                        pkgs,
+                        "added to the queue",
+                        ("grey", "green"),
+                    )
                 else:
-                    self.queue_list.remove(pkg)
-                    fqueue = open(self.queue_file, 'w')
-                    for package in self.queue_list:
-                        fqueue.write('{0}\n'.format(package))
-                    fqueue.close()
-
                     self.print_message(
-                        pkg, pkgs, 'removed from the queue', ('grey', 'lcyan'))
+                        pkg,
+                        pkgs,
+                        "is already in the queue",
+                        ("grey", "red"),
+                    )
+
+    def remove(self, pkgs: list[str]) -> None:
+        """Remove specified package names from the queue."""
+        if not self.queue_list:
+            self.print_empty_queue()
+            return
+
+        modified = False
+        for pkg in pkgs:
+            if pkg not in self.queue_list:
+                self.print_message(
+                    pkg,
+                    pkgs,
+                    "is not in the queue",
+                    ("red", "lcyan"),
+                )
+            else:
+                self.queue_list.remove(pkg)
+                modified = True
+                self.print_message(
+                    pkg,
+                    pkgs,
+                    "removed from the queue",
+                    ("grey", "lcyan"),
+                )
+
+        if modified:
+            content = "\n".join(self.queue_list)
+            self.queue_file.write_text(
+                f"{content}\n" if content else "",
+                encoding="utf-8",
+            )
 
     def install(self) -> None:
-        """
-        download, build and install package(s) on the queue
-        """
+        """Download, build, and install all packages in the queue."""
         if not self.queue_list:
-            self.queue_is_empty_message()
-        else:
-            import os
-            from subprocess import call
+            self.print_empty_queue()
+            return
 
-            from .downloadpkg import DownloadPkg
+        pkg_type = self.spman_conf["PKGTYPE"]
+        output_dir = Path(self.spman_conf["OUTPUT_PATH"])
+        build_dir = Path(self.spman_conf["BUILD_PATH"])
+        build_env = {
+            **os.environ,
+            "PKGTYPE": pkg_type,
+            "OUTPUT": str(output_dir),
+        }
 
-            pkg_type = self.spman_conf['PKGTYPE']
-            os.environ['PKGTYPE'] = pkg_type
-            output = self.spman_conf['OUTPUT_PATH']
-            os.environ['OUTPUT'] = output
+        for pkg in self.queue_list:
+            DownloadPkg("--src", "sbo", [pkg]).start()
 
-            build_path = self.spman_conf['BUILD_PATH']
-            for pkg in self.queue_list:
-                DownloadPkg('--src', 'sbo', [pkg]).start()
+            slackbuild_dir = build_dir / pkg
+            if not slackbuild_dir.is_dir():
+                continue
 
-                slackbuild_dir = '{0}{1}'.format(build_path, pkg)
-                if os.path.isdir(slackbuild_dir):
-                    os.chdir(slackbuild_dir)
-                    ret_code = call('sh {0}.SlackBuild'.format(pkg), shell=True)
-                    if ret_code != 0:
-                        resp = input(('\n{0}\nPackage {1}: build error. '
-                                      'Continue? '
-                                      '(y/n): ').format(get_line('!', 80), pkg))
-                        if resp not in ['y', 'Y']:
-                            raise SystemExit
-                    else:
-                        call(('/sbin/upgradepkg --install-new --reinstall '
-                              '{0}{1}-*.{2}'.format(output,
-                                                    pkg,
-                                                    pkg_type)),
-                             shell=True)
+            proc = subprocess.run(
+                ["/bin/sh", f"{pkg}.SlackBuild"],
+                cwd=slackbuild_dir,
+                env=build_env,
+                check=False,
+            )
+            if proc.returncode != 0:
+                banner = "!" * 80
+                resp = input(
+                    f"\n{banner}\nPackage {pkg}: build error. "
+                    "Continue? (y/n): ",
+                )
+                if resp.strip().lower() != "y":
+                    error_msg = f"Build aborted on package '{pkg}'."
+                    raise ValueError(error_msg)
+                continue
 
-    def get_queue_list(self) -> list:
-        """
-        return list queue from queue file
-        """
-        queue_list = []
-        with open(self.queue_file) as qfile:
-            for line in qfile:
-                if line != '\n':
-                    queue_list.append(line.strip())
+            built_pkgs = sorted(output_dir.glob(f"{pkg}-*.{pkg_type}"))
+            if built_pkgs:
+                subprocess.run(
+                    [
+                        "/sbin/upgradepkg",
+                        "--install-new",
+                        "--reinstall",
+                        *(str(path) for path in built_pkgs),
+                    ],
+                    check=False,
+                )
 
-        if not qfile.closed:
-            qfile.close()
+    def get_queue_list(self) -> list[str]:
+        """Read and return the list of queued package names."""
+        if not self.queue_file.is_file():
+            return []
 
-        return queue_list
+        with self.queue_file.open(encoding="utf-8") as qfile:
+            return [clean for line in qfile if (clean := line.strip())]
 
-    def queue_is_empty_message(self) -> None:
-        """
-        print message if queue is empty
-        """
-        print('{0}Queue is empty{1}'.format(self.meta.clrs['grey'],
-                                            self.meta.clrs['reset']))
+    def print_empty_queue(self) -> None:
+        """Print a message indicating that the queue is empty."""
+        clrs = self.meta.clrs
+        print(f"{clrs['grey']}Queue is empty{clrs['reset']}")
 
-    @staticmethod
-    def check_exists_pkgs(pkgs: list) -> None:
-        """
-        check exists packages on 'sbo' repository
-        """
-        repodata = GetRepoData('sbo').start()
+    def check_exists_pkgs(self, pkgs: list[str]) -> None:
+        """Verify that all requested packages exist in the 'sbo' repository."""
+        clrs = self.meta.clrs
+        repodata = GetRepoData("sbo").start()
+
         for pkg in pkgs:
-            if pkg not in repodata['pkgs']:
-                from .utils import pkg_not_found_mess
-                pkg_not_found_mess(pkg, 'sbo')
-                raise SystemExit
+            if pkg not in repodata["pkgs"]:
+                error_msg = (
+                    f"Package {clrs['lcyan']}'{pkg}'{clrs['reset']} "
+                    f"was not found in the {clrs['yellow']}'sbo'"
+                    f"{clrs['reset']} repository."
+                )
+                raise ValueError(error_msg)
 
-    @staticmethod
-    def get_max_length_pkg_name(pkgs: list) -> int:
-        """
-        return max length package name
-        """
-        max_length = 0
-        for pkg in pkgs:
-            len_pkg = len(pkg)
-            if len_pkg > max_length:
-                max_length = len_pkg
-
-        return max_length
-
-    def print_message(self, pkg: str, pkgs: list,
-                      mess: str, colors: tuple) -> None:
-        """
-        print message
-        """
-        str_pkg = 'Package '
-        len_str_pkg = len(str_pkg)
-        max_indent = self.get_max_length_pkg_name(pkgs) + len_str_pkg + 1
-        indent = get_indent(len(pkg) + len_str_pkg, max_indent)
-        print('{0}{1}{2}{3}{4}{0}{5}{6}'.format(self.meta.clrs[colors[0]],
-                                                str_pkg,
-                                                self.meta.clrs[colors[1]],
-                                                pkg,
-                                                indent,
-                                                mess,
-                                                self.meta.clrs['reset']))
+    def print_message(
+        self,
+        pkg: str,
+        pkgs: list[str],
+        message: str,
+        colors: tuple[str, str],
+    ) -> None:
+        """Print a padded status message for a queue operation."""
+        clrs = self.meta.clrs
+        max_len = max((len(name) for name in pkgs), default=0)
+        padded_pkg = f"{pkg:<{max_len}}"
+        print(
+            f"{clrs[colors[0]]}Package "
+            f"{clrs[colors[1]]}{padded_pkg} "
+            f"{clrs[colors[0]]}{message}{clrs['reset']}",
+        )

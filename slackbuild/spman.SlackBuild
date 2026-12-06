@@ -28,7 +28,7 @@
 
 
 PRGNAM=spman
-VERSION="$(grep "self.prog_version = " ../src/maindata.py | cut -d \' -f 2)"
+VERSION="$(/bin/grep "prog_version: str =" ../src/maindata.py | cut -d \" -f 2)"
 BUILD=${BUILD:-1}
 TAG=${TAG:-_myreq}
 

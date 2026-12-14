@@ -6,13 +6,18 @@ Main features:
     - Download binary packages or source code from enabled repositories
     - Remove or upgrade packages located in the current directory
     - View the installation, upgrade, and removal history of packages
-    - Download, build, and install queued packages from the SBo repository
+    - Download, build, and install queued packages from the SBo
+      repository
     - List all dependencies for a package from the SBo repository
-    - View the contents of files inside a SlackBuild archive from the SBo repository
-    - Search for packages across all enabled repositories and view their details
+    - View the contents of files inside a SlackBuild archive from the
+      SBo repository
+    - Search for packages across all enabled repositories and view their
+      details
     - Display a complete list of packages available in a repository
-    - Scan for dependency issues in installed packages using sbbdep or ldd
-    - Search for broken symbolic links pointing to nonexistent files or directories
+    - Scan for dependency issues in installed packages using sbbdep or
+      ldd
+    - Search for broken symbolic links pointing to nonexistent files or
+      directories
     - Check the integrity of installed system packages
     - Search for *.new configuration files on the system
     - Support command-line autocompletion for CLI options and arguments
